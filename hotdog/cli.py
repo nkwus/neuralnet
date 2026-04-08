@@ -32,9 +32,25 @@ def main() -> None:
         default=None,
         help="Path to an image to classify instead of training",
     )
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        default=False,
+        help="Launch the web UI instead of training",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=5000,
+        help="Port for the web UI (default: 5000)",
+    )
     args = parser.parse_args()
 
-    if args.predict:
+    if args.web:
+        from .web import run_web
+
+        run_web(args.model_path, args.port)
+    elif args.predict:
         from .predict import predict
 
         predict(args.predict, args.model_path)

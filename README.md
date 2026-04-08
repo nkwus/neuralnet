@@ -12,10 +12,11 @@ A beginner-friendly image classifier that learns to tell hotdogs apart from ever
 4. [Getting Started](#getting-started)
 5. [Project Structure](#project-structure)
 6. [Usage](#usage)
-7. [Understanding the Code](#understanding-the-code)
-8. [CLI Reference](#cli-reference)
-9. [Frequently Asked Questions](#frequently-asked-questions)
-10. [Troubleshooting](#troubleshooting)
+7. [Web Interface](#web-interface)
+8. [Understanding the Code](#understanding-the-code)
+9. [CLI Reference](#cli-reference)
+10. [Frequently Asked Questions](#frequently-asked-questions)
+11. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -63,12 +64,12 @@ Adam (Adaptive Moment Estimation) is an optimizer that adjusts the learning rate
 
 ## Prerequisites
 
-| Requirement | Why |
-|---|---|
-| **Python 3.12+** | Specified in `pyproject.toml`. Earlier versions may work but are untested. |
-| **[uv](https://docs.astral.sh/uv/)** | A fast Python package manager used to manage the virtual environment and dependencies. |
-| **~5 GB free disk space** | The Food-101 dataset downloads to `./data/` on first run. |
-| **A GPU (optional)** | Training will use a CUDA GPU if available, otherwise it falls back to CPU. CPU training works but is slower. |
+| Requirement                          | Why                                                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| **Python 3.12+**                     | Specified in `pyproject.toml`. Earlier versions may work but are untested.                                   |
+| **[uv](https://docs.astral.sh/uv/)** | A fast Python package manager used to manage the virtual environment and dependencies.                       |
+| **~5 GB free disk space**            | The Food-101 dataset downloads to `./data/` on first run.                                                    |
+| **A GPU (optional)**                 | Training will use a CUDA GPU if available, otherwise it falls back to CPU. CPU training works but is slower. |
 
 ### Installing uv
 
@@ -111,6 +112,7 @@ This reads `pyproject.toml`, creates a virtual environment in `.venv/`, and inst
 - **torch** — the PyTorch deep learning framework
 - **torchvision** — image datasets, model architectures, and transforms
 - **Pillow** — image loading library (used under the hood by torchvision)
+- **Flask** — lightweight web framework for the drag-and-drop web UI
 
 You do **not** need to activate the virtual environment manually. The `uv run` command handles that for you.
 
@@ -175,7 +177,10 @@ neuralnet/
 │   ├── engine.py             # Training loop, evaluation, orchestration
 │   ├── model.py              # ResNet-18 model construction
 │   ├── predict.py            # Single-image prediction
-│   └── transforms.py         # Image transforms & normalisation constants
+│   ├── transforms.py         # Image transforms & normalisation constants
+│   ├── web.py                # Flask web server & /predict API endpoint
+│   └── templates/
+│       └── index.html        # Drag-and-drop web UI (HTML/CSS/JS)
 ├── .gitignore                # Keeps data/, .venv/, .pth, dist/, build artifacts out of git
 ├── .venv/                    # Virtual environment (created by `uv sync`, do NOT commit)
 ├── data/                     # Food-101 dataset (downloaded at runtime, do NOT commit)
@@ -189,14 +194,16 @@ neuralnet/
 
 Each module has a single responsibility:
 
-| Module | Responsibility |
-|---|---|
-| `transforms.py` | ImageNet normalisation constants, training & eval transforms |
-| `model.py` | Building and configuring the ResNet-18 binary classifier |
-| `data.py` | `BinarySubset` wrapper and Food-101 → hotdog/not-hotdog filtering |
-| `engine.py` | `train_one_epoch()`, `evaluate()`, and the top-level `train()` orchestrator |
-| `predict.py` | Loading a saved model and classifying a single image |
-| `cli.py` | `argparse`-based CLI, validation, and dispatch to `train()` or `predict()` |
+| Module                 | Responsibility                                                                     |
+| ---------------------- | ---------------------------------------------------------------------------------- |
+| `transforms.py`        | ImageNet normalisation constants, training & eval transforms                       |
+| `model.py`             | Building and configuring the ResNet-18 binary classifier                           |
+| `data.py`              | `BinarySubset` wrapper and Food-101 → hotdog/not-hotdog filtering                  |
+| `engine.py`            | `train_one_epoch()`, `evaluate()`, and the top-level `train()` orchestrator        |
+| `predict.py`           | Loading a saved model and classifying a single image                               |
+| `cli.py`               | `argparse`-based CLI, validation, and dispatch to `train()`, `predict()`, or `web` |
+| `web.py`               | Flask app factory, `/predict` API endpoint, model loading                          |
+| `templates/index.html` | Drag-and-drop frontend with result overlay                                         |
 
 ---
 
@@ -241,6 +248,48 @@ uv run neuralnet --predict my_photo.jpg
 ```
 
 > **Important:** You must train the model first (so `hotdog_model.pth` exists) before running `--predict`. The script will print a clear error message if the model file is missing.
+
+### Launch the web interface
+
+```bash
+uv run neuralnet --web
+```
+
+See the [Web Interface](#web-interface) section below for details.
+
+---
+
+## Web Interface
+
+The project includes a browser-based drag-and-drop UI for classifying images interactively.
+
+### Starting the server
+
+```bash
+uv run neuralnet --web
+```
+
+Then open **http://localhost:5000** in your browser.
+
+To use a different port:
+
+```bash
+uv run neuralnet --web --port 8080
+```
+
+### How it works
+
+1. **Drag and drop** an image onto the drop zone (or click to browse).
+2. Press the **Evaluate** button.
+3. The result overlays on the image:
+   - **Green "Hotdog"** — the model thinks it's a hotdog.
+   - **Red "Not Hotdog"** — the model thinks it's something else.
+   - A confidence percentage is shown below the label.
+4. Drop a new image to reset and classify again.
+
+The web server loads the model once at startup and keeps it in memory, so predictions are fast.
+
+> **Note:** You must train the model first (`uv run neuralnet`) so that `hotdog_model.pth` exists before launching the web UI.
 
 ---
 
@@ -329,15 +378,17 @@ Parses command-line arguments with `argparse`, validates inputs (epochs >= 1, ba
 
 ## CLI Reference
 
-| Flag | Type | Default | Description |
-|---|---|---|---|
-| `--epochs` | int | `5` | Number of training epochs (must be >= 1) |
-| `--batch-size` | int | `32` | Images per training batch (must be >= 1) |
-| `--lr` | float | `0.001` | Learning rate for the Adam optimizer (must be > 0) |
-| `--data-dir` | path | `<project>/data` | Where to download/store the Food-101 dataset |
-| `--seed` | int | `42` | Random seed for reproducibility |
-| `--model-path` | path | `<project>/hotdog_model.pth` | Path to save/load model weights |
-| `--predict` | str | _none_ | Path to an image file — if set, skips training and classifies this image |
+| Flag           | Type  | Default                      | Description                                                              |
+| -------------- | ----- | ---------------------------- | ------------------------------------------------------------------------ |
+| `--epochs`     | int   | `5`                          | Number of training epochs (must be >= 1)                                 |
+| `--batch-size` | int   | `32`                         | Images per training batch (must be >= 1)                                 |
+| `--lr`         | float | `0.001`                      | Learning rate for the Adam optimizer (must be > 0)                       |
+| `--data-dir`   | path  | `<project>/data`             | Where to download/store the Food-101 dataset                             |
+| `--seed`       | int   | `42`                         | Random seed for reproducibility                                          |
+| `--model-path` | path  | `<project>/hotdog_model.pth` | Path to save/load model weights                                          |
+| `--predict`    | str   | _none_                       | Path to an image file — if set, skips training and classifies this image |
+| `--web`        | flag  | _off_                        | Launch the drag-and-drop web UI instead of training                      |
+| `--port`       | int   | `5000`                       | Port for the web server (only used with `--web`)                         |
 
 ---
 
